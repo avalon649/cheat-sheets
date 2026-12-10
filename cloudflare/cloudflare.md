@@ -1,5 +1,5 @@
 ## Cloudflare
-##### Security Events, GraphQL Analytics API filters, WAF rule operators
+##### Security Events, GraphQL Analytics API filters
 
 See also: [Cloudflare Tunnel](cloudflare-tunnels.md)
 
@@ -67,27 +67,13 @@ EOF
 | `_notin` | not in list | `∉` | `"clientRequestPath_notin": ["/", "/robots.txt"]` |
 | `_like` | pattern (`%` = any text) | | `"clientIP_like": "%:%"` |
 | `_notlike` | doesn't match pattern | | `"clientRequestPath_notlike": "/api/%"` |
-| `_ilike` | pattern, ignores upper/lower case | | `"userAgent_ilike": "%bot%"` |
-| `_has` | array contains value | | `"botDetectionTags_has": "<tag>"` |
-| `_nothas` | array doesn't contain value | | `"botDetectionTags_nothas": "<tag>"` |
-| `_hasall` | array contains all of list | | `"contentScanObjTypes_hasall": ["<type1>", "<type2>"]` |
-| `_hasany` | array contains at least one of list | | `"contentScanObjTypes_hasany": ["<type1>", "<type2>"]` |
-| `_isempty` | array is empty (`true` / `false`) | | `"wafRequestSignatureRefs_isempty": false` |
-
-Which field type takes which operator (`firewallEventsAdaptive`):
-
-| Field type | Operators |
-|---|---|
-| String | *(none)* `_neq` `_gt` `_geq` `_lt` `_leq` `_in` `_notin` `_like` `_notlike` `_ilike` |
-| Number, date/time | *(none)* `_neq` `_gt` `_geq` `_lt` `_leq` `_in` `_notin` |
-| Array | `_has` `_nothas` `_hasall` `_hasany` `_isempty` (no plain equals) |
 
 - All keys in one `filter` = **AND**
 - Either/or = `"OR": [ {...}, {...} ]` (also `"AND": [ ... ]` for nesting)
 
 ---
 
-### All filter fields (`firewallEventsAdaptive`)
+### All Security Events filter fields (`firewallEventsAdaptive`)
 
 String unless marked **(n)** number, **(t)** date/time or **(a)** array. Some fields only have data (or are only available) on paid plans / add-ons.
 
@@ -185,15 +171,7 @@ String unless marked **(n)** number, **(t)** date/time or **(a)** array. Some fi
 Deprecated: `httpApplicationVersion`, `wafMlAttackScore`, `wafMlSqliAttackScore`, `wafMlXssAttackScore`.
 Output only, can't be filtered on: `metadata`, `ja4Signals`, `firewallForAiCustomTopicCategories`.
 
-**Which `action` / `source` values do I have?** Put this in place of the `firewallEventsAdaptive(...) { ... }` block in the query above, with the filter's type changed to `ZoneFirewallEventsAdaptiveGroupsFilter_InputObject`, and the `jq` path changed to `.firewallEventsAdaptiveGroups`:
-```graphql
-firewallEventsAdaptiveGroups(filter: $filter, limit: 100, orderBy: [count_DESC]) {
-  count
-  dimensions { action source }
-}
-```
-
-Field list taken from the [schema docs](https://pages.johnspurlock.com/graphql-schema-docs/cloudflare.html#ZoneFirewallEventsAdaptiveFilter_InputObject) (unofficial copy of Cloudflare's schema), 2026-12-10. Operators: [Cloudflare docs](https://developers.cloudflare.com/analytics/graphql-api/features/filtering/).
+Field list taken from the [schema docs](https://pages.johnspurlock.com/graphql-schema-docs/cloudflare.html#ZoneFirewallEventsAdaptiveFilter_InputObject) (unofficial copy of Cloudflare's schema), 2026-12-10.
 
 ---
 
@@ -244,7 +222,7 @@ Field list taken from the [schema docs](https://pages.johnspurlock.com/graphql-s
 
 Notes:
 - `clientRequestQuery` likely includes the leading `?` (e.g. `?id=1`); "no query string" = `""`. Check raw output once if results look off.
-- Not every field supports every operator (see the field type table above) — check `.errors`. Other datasets can differ.
+- `_like` / `_neq` / `_notin` / `_notlike` are standard GraphQL Analytics operators, but not every field supports every operator — check `.errors`.
 - Fallback if a filter isn't accepted: pull without it and filter locally:
   ```bash
   ... | jq '.data.viewer.zones[0].firewallEventsAdaptive[] | select(.clientIP | contains(":"))'
@@ -263,33 +241,3 @@ or
 (not ip.src in {0.0.0.0/0})
 ```
 Action **Log** (paid plans) or **Managed Challenge** → hits show in Security Events under that rule (filter by **Rule ID** in the dashboard).
-
----
-
-### WAF rule expression operators
-
-Different syntax from GraphQL: `<field> <operator> <value>`, used in custom rules, rate limiting rules, etc.
-
-| Operator | Also | Works on | Example |
-|---|---|---|---|
-| `eq` | `==` | string, IP, number | `http.host eq "example.com"` |
-| `ne` | `!=` | string, IP, number | `ip.src ne 203.0.113.7` |
-| `lt` / `le` | `<` / `<=` | string, number | `cf.waf.score le 20` |
-| `gt` / `ge` | `>` / `>=` | string, number | `http.response.code ge 400` (response rules) |
-| `contains` | | string | `http.request.uri.path contains "/wp-"` |
-| `wildcard` | | string, ignores case | `http.request.uri.path wildcard "/api/*"` |
-| `strict wildcard` | | string, case-sensitive | `http.request.uri.path strict wildcard "/Admin/*"` |
-| `matches` | `~` | string, regex (**Business/Enterprise**) | `http.request.uri.path matches "^/v[12]/"` |
-| `in {...}` | | string, IP, number | `ip.src.country in {"MT" "IT"}` |
-| `in $list` | | saved list | `ip.src in $my_list` |
-| `starts_with()` | | string function | `starts_with(http.request.uri.path, "/api/")` |
-| `ends_with()` | | string function | `ends_with(http.request.uri.path, ".php")` |
-
-Combine, in order of precedence: `not` (`!`) → `and` (`&&`) → `xor` (`^^`) → `or` (`||`). Use `( )` to be explicit.
-
-- Operators must be lowercase; list values are separated by **spaces**, not commas
-- String matches are case-sensitive except `wildcard` → `lower(http.request.uri.path) contains "/wp-login.php"`
-- `wildcard` must match the **whole** value; `contains` / `matches` can match part of it
-
-Common fields: `ip.src`, `ip.src.asnum`, `ip.src.country`, `ip.src.continent`, `http.host`, `http.request.method`, `http.request.uri` (path + query), `http.request.uri.path`, `http.request.uri.query` (without `?`), `http.request.full_uri`, `http.request.headers`, `http.user_agent`, `http.referer`, `http.cookie`, `cf.client.bot`, `ssl`.
-Full list: [Fields reference](https://developers.cloudflare.com/ruleset-engine/rules-language/fields/reference/)
