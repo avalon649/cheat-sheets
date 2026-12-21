@@ -35,7 +35,7 @@ Were ready to copy the ISO file to the USB drive using the dd command. I'd recom
 Since were already in the right directory, we can use the following command to write ISO to USB and create a bootable USB stick:
 
 ```bash
-sudo dd bs=4M if=filename.iso of=/dev/sdb status=progress
+sudo dd bs=4M if=filename.iso of=/dev/sdb status=progress conv=fsync
 ```
 
 Where “filename.iso” is, of course, replaced by the actual name of your ISO file.
@@ -43,3 +43,15 @@ Where “filename.iso” is, of course, replaced by the actual name of your ISO 
     bs: Sets the default block size.
     if: Stands for “input file.” It is used to specify the location of the ISO file.
     of: Stands for “output file.” It sets where to write the ISO file. In our case, it is “/dev/sdb.”
+    conv=fsync: Flushes the data to the USB stick before dd exits, so the progress figure isn't just the write cache.
+
+4. Sync and Eject
+
+Even with `conv=fsync`, flush any remaining cached writes before unplugging, otherwise the stick can end up with an incomplete image:
+
+```bash
+sync
+sudo eject /dev/sdb
+```
+
+Wait for `sync` to return (it can take a while on slow sticks), then remove the drive.
