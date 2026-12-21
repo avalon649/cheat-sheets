@@ -6,18 +6,41 @@ Documentation & Project Homepage: [Argo CD Docs](https://argo-cd.readthedocs.io/
 ---
 ## Installation
 
-1. Install Argo CD on a **[Kubernetes](kubernetes/kubernetes.md) Cluster, using [kubectl](kubernetes/kubectl)**.
+Recommended: install with the official **[Helm](../helm/helm.md)** chart, then let Argo CD manage its own install from Git ("self-managed"). The plain-manifest install (option B) is fine for a quick test cluster.
 
-```bash
-kubectl create namespace argocd
+### Option A: Helm chart (self-managed)
 
-kubectl apply -n argocd -f https://raw.githubusercontent.com/argoproj/argo-cd/stable/manifests/install.yaml
-```
-
-2. Add **[Traefik](traefik/traefik.md) IngressRoute. 
+1. Minimal `values.yaml`, with TLS terminated at **[Traefik](traefik/traefik.md)**:
 
 ```yaml
-apiVersion: traefik.containo.us/v1alpha1
+global:
+  domain: argocd.example.com
+crds:
+  install: true
+  keep: true                # a sync/uninstall never deletes the CRDs (and with them every Application)
+configs:
+  params:
+    server.insecure: true   # argocd-server speaks plain HTTP, Traefik does TLS (= `argocd-server --insecure`)
+server:
+  ingress:
+    enabled: false          # exposed with the Traefik IngressRoute below instead
+```
+
+2. Install the chart (pin the chart version):
+
+```bash
+helm repo add argo https://argoproj.github.io/argo-helm
+helm repo update
+helm search repo argo/argo-cd --versions | head     # pick a chart version
+helm install argocd argo/argo-cd -n argocd --create-namespace \
+  --version <chart-version> -f values.yaml
+kubectl -n argocd get pods
+```
+
+3. Add a Traefik v3 IngressRoute. The second route sends gRPC (the `argocd` CLI) over h2c.
+
+```yaml
+apiVersion: traefik.io/v1alpha1          # Traefik v3 (v2 used traefik.containo.us/v1alpha1)
 kind: IngressRoute
 metadata:
   name: argocd-server
@@ -33,7 +56,7 @@ spec:
         - name: argocd-server
           port: 80
     - kind: Rule
-      match: Host(`argocd.example.com`) && Headers(`Content-Type`, `application/grpc`)
+      match: Host(`argocd.example.com`) && Header(`Content-Type`, `application/grpc`)   # v3: Header(), not Headers()
       priority: 11
       services:
         - name: argocd-server
@@ -43,18 +66,62 @@ spec:
     certResolver: default
 ```
 
-3. Disable internal TLS
+4. Hand the install over to Argo CD. Commit `values.yaml` (and the IngressRoute) to your GitOps repo, then apply this `Application`. It uses multiple sources: the chart from the Helm repo, plus `values.yaml` and extra manifests from Git.
 
-Edit the `--insecure` flag in the `argocd-server` command of the argocd-server deployment, or simply set `server.insecure: "true"` in the `argocd-cmd-params-cm` ConfigMap.
+```yaml
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: argocd
+  namespace: argocd
+spec:
+  project: default
+  destination:
+    namespace: argocd
+    server: https://kubernetes.default.svc
+  sources:
+    - repoURL: https://argoproj.github.io/argo-helm
+      chart: argo-cd
+      targetRevision: <chart-version>          # bump this in Git to upgrade
+      helm:
+        releaseName: argocd                    # must match the `helm install` name
+        valueFiles:
+          - $values/argocd/values.yaml
+    - repoURL: https://github.com/<you>/<gitops-repo>
+      targetRevision: main
+      ref: values                              # makes $values point at this repo
+    - repoURL: https://github.com/<you>/<gitops-repo>
+      targetRevision: main
+      path: argocd
+      directory:
+        include: "ingress.yml"                 # extra manifests next to values.yaml
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - ServerSideApply=true                   # Argo CD's own CRDs are too big for client-side apply
 ```
-      - args:
-        - /usr/local/bin/argocd-server
-        - --insecure
-        env:
-        - name: ARGOCD_SERVER_INSECURE
+
+Once this app is `Synced`/`Healthy`, upgrades happen by changing `targetRevision` (or `values.yaml`) in Git. Don't run `helm upgrade` against the release any more, because Argo CD will revert it.
+
+### Option B: plain manifests (quick test)
+
+```bash
+kubectl create namespace argocd
+kubectl apply -n argocd --server-side -f https://raw.githubusercontent.com/argoproj/argo-cd/stable/manifests/install.yaml
 ```
+
+To run behind Traefik, disable the internal TLS by setting `server.insecure: "true"` in the `argocd-cmd-params-cm` ConfigMap, then restart the server:
+
+```bash
+kubectl -n argocd patch cm argocd-cmd-params-cm --type merge -p '{"data":{"server.insecure":"true"}}'
+kubectl -n argocd rollout restart deploy argocd-server
+```
+
+Then add the IngressRoute from step 3 above.
+
 ---
-
 ## Get the admin password
 
 For Argo CD v1.8 and earlier, the initial password is set to the name of the server pod, for Argo CD v1.9 and later, the initial password is available from a secret named `argocd-initial-admin-secret`.
