@@ -1,6 +1,6 @@
-# Proxmox API Token for Homepage (CLI)
+# Proxmox API Token (CLI)
 
-Create a read-only Proxmox API token for the [Homepage](https://gethomepage.dev) dashboard from the command line, and undo it again. For the Web UI steps, see [Proxmox API Authentication](proxmox-api.md).
+Create a read-only Proxmox API token from the command line, and undo it again. The [Homepage](https://gethomepage.dev) dashboard is used as the example here; for another app, replace `homepage` with its name. For the Web UI steps, see [Proxmox API Authentication](proxmox-api.md).
 
 Run the `pveum` commands as root on the Proxmox host. In a cluster, run them on one node only. For standalone hosts, repeat them on each one; every host gives you a different secret.
 
@@ -53,7 +53,7 @@ unset SECRET
 
 The output should list your nodes and VMs. An empty `data` list usually means that one of the permissions is missing.
 
-## Configure Homepage
+## Example: use the token in Homepage
 
 Add the widget to `services.yaml`:
 
@@ -81,7 +81,7 @@ pveum user token delete homepage@pve homepage
 
 ## Undo everything
 
-1. Remove the widget from `services.yaml` and the `HOMEPAGE_VAR_PROXMOX_SECRET` variable from the Homepage container.
+1. Remove the token from the app that uses it. For Homepage, that is the widget in `services.yaml` and the `HOMEPAGE_VAR_PROXMOX_SECRET` variable on the container.
 
 2. Remove the permissions, the token and the user, in this order:
 
