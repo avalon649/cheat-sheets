@@ -77,6 +77,18 @@ python3 -c 'import yaml; print(yaml.safe_dump(next(d for d in yaml.safe_load_all
       --format yaml > myapp-env-sealed.yaml
 ```
 
+### Without Python
+
+Picks the secret by its position in the file, using `awk`. `tr` removes Windows line endings first.
+
+```bash
+tr -d '\r' < secret.yml | awk '/^---[ \t]*$/{n++;next} n==1' \
+  | kubeseal --controller-name sealed-secrets-controller \
+      --controller-namespace sealed-secrets --format yaml > homepage-env-sealed.yaml
+```
+
+`n==1` takes the secret after the first `---` line, `n==2` the one after the second, and so on. If the file doesn't start with `---`, use `n==0` for the first secret.
+
 ## Good to know
 
 - To change a value, edit `secret.yml` and seal it again. The sealed file is replaced as a whole, so keep every key in `secret.yml`.
