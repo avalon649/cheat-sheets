@@ -131,6 +131,80 @@ kubectl -n argocd get secret argocd-initial-admin-secret -o jsonpath="{.data.pas
 ```
 
 ---
+## API tokens
+
+API tokens belong to a local account with the `apiKey` capability. The built-in `admin` account doesn't have it by default, and it's better to give each tool its own account with limited access anyway.
+
+### 1. Add an account
+
+Add the account and its permissions to the Helm `values.yaml`, then sync. If you already have a `policy.csv`, keep its existing lines and add these to it.
+
+```yaml
+configs:
+  cm:
+    accounts.mytool: apiKey              # apiKey = API tokens only, no password login
+  rbac:
+    policy.csv: |
+      p, role:mytool, applications, get, */*, allow
+      p, role:mytool, projects, get, *, allow
+      g, mytool, role:mytool
+```
+
+For view-only access to everything, use the built-in read-only role instead:
+
+```yaml
+configs:
+  rbac:
+    policy.csv: |
+      g, mytool, role:readonly
+```
+
+Without Helm, set the same `accounts.mytool` key in the `argocd-cm` ConfigMap and `policy.csv` in `argocd-rbac-cm`.
+
+### 2. Log in with the CLI
+
+```bash
+argocd login argocd.example.com --grpc-web --username admin
+argocd account list
+```
+
+### 3. Generate the token
+
+```bash
+argocd account generate-token --account mytool --id mytool-1 --expires-in 2160h
+```
+
+- The token is printed only once, so save it straight away.
+- Without `--expires-in`, the token never expires (`2160h` = 90 days).
+- `--id` is optional, but makes the token easier to identify later.
+
+Or in the web UI: **Settings → Accounts → (account) → Generate New**.
+
+### 4. Test the token
+
+`read -rs` keeps the token out of your shell history:
+
+```bash
+read -rs ARGOCD_AUTH_TOKEN && export ARGOCD_AUTH_TOKEN   # paste the token, press Enter
+curl -s -H "Authorization: Bearer $ARGOCD_AUTH_TOKEN" \
+  "https://argocd.example.com/api/v1/applications?fields=items.metadata.name"
+```
+
+The `argocd` CLI also uses `ARGOCD_AUTH_TOKEN`. Unset it when you're done, or the CLI keeps using the token:
+
+```bash
+argocd app list --server argocd.example.com --grpc-web
+unset ARGOCD_AUTH_TOKEN
+```
+
+### List or revoke tokens
+
+```bash
+argocd account get --account mytool
+argocd account delete-token --account mytool <token-id>
+```
+
+---
 ## Configuration
 
 ### Add private GitHub Repositories
